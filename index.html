@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
     <script src="https://unpkg.com/element-plus"></script>
     <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+    <script src="https://unpkg.com/element-plus/dist/locale/zh-cn"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body { height: 100%; font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif; }
@@ -922,8 +923,8 @@
                             <el-table-column prop="createTime" label="提交时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
                             <el-table-column v-if="activeTab==='done'" prop="status" label="审批结果" width="100">
                                 <template #default="s">
-                                    <span :class="['contract-status', s.row.status==='approved'?'status-approved':'status-rejected']">
-                                        {{ s.row.status==='approved'?'已通过':'已拒绝' }}
+                                    <span :class="['contract-status', (s.row.status==='approved'||s.row.status==='executing'||s.row.status==='completed'||s.row.status==='archived')?'status-approved':'status-rejected']">
+                                        {{ (s.row.status==='approved'||s.row.status==='executing'||s.row.status==='completed'||s.row.status==='archived')?'审核通过':'已拒绝' }}
                                     </span>
                                 </template>
                             </el-table-column>
@@ -1061,7 +1062,7 @@
                             </el-form-item>
                         </el-form>
                         <template #footer>
-                            <el-button @click="dialog=false">取消</el-button>
+                            <el-button @click="closeDialog">取消</el-button>
                             <el-button type="primary" @click="submitProgress">确认更新</el-button>
                         </template>
                     </el-dialog>
@@ -1114,6 +1115,8 @@
                     records.value = allExe.filter(x => x.contractId === c.id).sort((a,b) => new Date(a.createTime) - new Date(b.createTime));
                     viewDialog.value = true;
                 };
+                const closeDialog = () => { dialog.value = false; };
+                const closeViewDialog = () => { viewDialog.value = false; };
                 const updateProgress = (c) => {
                     curr.value = c;
                     oldProgress.value = c.executionProgress || 0;
@@ -1142,7 +1145,7 @@
                         Storage.set('executions', executions);
                         addLog('更新履约进度', `更新合同「${curr.value.title}」履约进度：${oldProgress.value}% → ${form.newProgress}%`, curr.value.id);
                         ElementPlus.ElMessage.success('进度更新成功');
-                        dialog.value = false;
+                        closeDialog();
                         load();
                     }
                 };
@@ -1162,7 +1165,7 @@
                     }).catch(() => {});
                 };
                 onMounted(load);
-                return { contracts, list, dialog, viewDialog, curr, oldProgress, records, form, formatDate, view, updateProgress, submitProgress, complete };
+                return { contracts, list, dialog, viewDialog, curr, oldProgress, records, form, formatDate, view, closeDialog, closeViewDialog, updateProgress, submitProgress, complete };
             }
         };
 
@@ -1531,8 +1534,14 @@
             app.component(key, component);
         }
 
+        // 配置ElMessageBox默认中文按钮
+        ElementPlus.ElMessageBox.setDefaults({
+            confirmButtonText: '确认',
+            cancelButtonText: '取消'
+        });
+
         app.use(router);
-        app.use(ElementPlus);
+        app.use(ElementPlus, { locale: ElementPlusZhCn });
         app.mount('#app');
     </script>
 </body>
