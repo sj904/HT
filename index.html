@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合同管理系统</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/vue-router@4/dist/vue-router.global.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { height: 100%; font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+        #app { height: 100%; }
+        .el-container { height: 100%; }
+        .el-header { background-color: #409EFF; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+        .el-aside { background-color: #304156; color: #fff; }
+        .el-main { background-color: #f0f2f5; padding: 20px; }
+        .logo { font-size: 20px; font-weight: bold; }
+        .user-info { display: flex; align-items: center; gap: 10px; }
+        .sidebar-menu { border-right: none; background-color: #304156; }
+        .sidebar-menu .el-menu-item, .sidebar-menu .el-sub-menu__title { color: #bfcbd9; }
+        .sidebar-menu .el-menu-item:hover, .sidebar-menu .el-sub-menu__title:hover { background-color: #263445; }
+        .sidebar-menu .el-menu-item.is-active { background-color: #409EFF; color: #fff; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; }
+        .contract-status { padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+        .status-draft { background-color: #ecf5ff; color: #409EFF; }
+        .status-pending { background-color: #fdf6ec; color: #e6a23c; }
+        .status-approved { background-color: #f0f9eb; color: #67c23a; }
+        .status-rejected { background-color: #fef0f0; color: #f56c6c; }
+        .status-executing { background-color: #e6f7ff; color: #1890ff; }
+        .status-completed { background-color: #f6ffed; color: #52c41a; }
+        .status-archived { background-color: #f5f5f5; color: #909399; }
+        .template-card { cursor: pointer; transition: all 0.3s; }
+        .template-card:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.1); }
+        .template-card.selected { border-color: #409EFF; background-color: #ecf5ff; }
+        .contract-preview { background-color: #fff; padding: 30px; border: 1px solid #ddd; min-height: 400px; line-height: 1.8; }
+        .contract-preview h1 { text-align: center; margin-bottom: 20px; font-size: 24px; }
+        .contract-preview h2 { margin-top: 20px; margin-bottom: 10px; font-size: 18px; }
+        .contract-preview p { margin-bottom: 10px; text-indent: 2em; }
+        .login-container { width: 400px; margin: 0 auto; padding-top: 150px; }
+        .login-title { text-align: center; margin-bottom: 30px; color: #333; }
+        .login-form { background-color: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+        .login-btn { width: 100%; }
+        .timeline-item { padding-bottom: 20px; border-left: 2px solid #e4e7ed; padding-left: 20px; position: relative; margin-left: 10px; }
+        .timeline-item::before { content: ''; position: absolute; left: -6px; top: 0; width: 10px; height: 10px; border-radius: 50%; background-color: #409EFF; }
+        .timeline-time { font-size: 12px; color: #909399; margin-bottom: 5px; }
+        .timeline-content { background-color: #f5f7fa; padding: 10px 15px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script>
+        const { createApp, ref, reactive, computed, watch, onMounted } = Vue;
+        const { createRouter, createWebHashHistory } = VueRouter;
+
+        // 角色定义
+        const ROLES = { ADMIN: 'admin', DRAFTER: 'drafter', APPROVER: 'approver', EXECUTOR: 'executor' };
+        const ROLE_NAMES = { [ROLES.ADMIN]: '系统管理员', [ROLES.DRAFTER]: '合同起草人', [ROLES.APPROVER]: '合同审批人', [ROLES.EXECUTOR]: '合同执行人' };
+
+        // 合同状态
+        const CONTRACT_STATUS = { DRAFT: 'draft', PENDING_APPROVAL: 'pending', APPROVED: 'approved', REJECTED: 'rejected', EXECUTING: 'executing', COMPLETED: 'completed', ARCHIVED: 'archived' };
+        const STATUS_NAMES = { [CONTRACT_STATUS.DRAFT]: '草稿', [CONTRACT_STATUS.PENDING_APPROVAL]: '待审批', [CONTRACT_STATUS.APPROVED]: '已通过', [CONTRACT_STATUS.REJECTED]: '已拒绝', [CONTRACT_STATUS.EXECUTING]: '履约中', [CONTRACT_STATUS.COMPLETED]: '已完成', [CONTRACT_STATUS.ARCHIVED]: '已归档' };
+
+        // 合同模板
+        const CONTRACT_TEMPLATES = [
+            {
+                id: 'sale', name: '买卖合同', description: '适用于商品买卖交易', icon: 'ShoppingBag',
+                fields: [
+                    { key: 'sellerName', label: '卖方名称', type: 'text', required: true },
+                    { key: 'sellerAddress', label: '卖方地址', type: 'text', required: true },
+                    { key: 'buyerName', label: '买方名称', type: 'text', required: true },
+                    { key: 'buyerAddress', label: '买方地址', type: 'text', required: true },
+                    { key: 'productName', label: '商品名称', type: 'text', required: true },
+                    { key: 'productQuantity', label: '商品数量', type: 'number', required: true },
+                    { key: 'productPrice', label: '单价（元）', type: 'number', required: true },
+                    { key: 'totalAmount', label: '总金额（元）', type: 'number', required: true },
+                    { key: 'deliveryDate', label: '交货日期', type: 'date', required: true },
+                    { key: 'paymentDate', label: '付款日期', type: 'date', required: true },
+                    { key: 'startDate', label: '合同生效日期', type: 'date', required: true },
+                    { key: 'endDate', label: '合同到期日期', type: 'date', required: true }
+                ],
+                template: `<h1>买卖合同</h1><p>甲方（卖方）：{{sellerName}}</p><p>地址：{{sellerAddress}}</p><p>乙方（买方）：{{buyerName}}</p><p>地址：{{buyerAddress}}</p><h2>第一条 商品信息</h2><p>商品名称：{{productName}}</p><p>数量：{{productQuantity}}件</p><p>单价：{{productPrice}}元</p><p>总金额：{{totalAmount}}元（大写：{{totalAmountCN}}）</p><h2>第二条 交货与付款</h2><p>交货日期：{{deliveryDate}}</p><p>付款日期：{{paymentDate}}</p><h2>第三条 合同期限</h2><p>本合同自{{startDate}}起生效，至{{endDate}}终止。</p><div style="margin-top: 50px; display: flex; justify-content: space-between;"><div><p>甲方：</p><p>日期：____年____月____日</p></div><div><p>乙方：</p><p>日期：____年____月____日</p></div></div>`
+            },
+            {
+                id: 'lease', name: '租赁合同', description: '适用于房屋、设备等租赁', icon: 'OfficeBuilding',
+                fields: [
+                    { key: 'lessorName', label: '出租人', type: 'text', required: true },
+                    { key: 'lesseeName', label: '承租人', type: 'text', required: true },
+                    { key: 'propertyAddress', label: '租赁物地址', type: 'text', required: true },
+                    { key: 'monthlyRent', label: '月租金（元）', type: 'number', required: true },
+                    { key: 'deposit', label: '押金（元）', type: 'number', required: true },
+                    { key: 'leaseStartDate', label: '租赁开始日期', type: 'date', required: true },
+                    { key: 'leaseEndDate', label: '租赁结束日期', type: 'date', required: true },
+                    { key: 'paymentMethod', label: '付款方式', type: 'select', options: ['按月支付', '按季度支付', '按年支付'], required: true }
+                ],
+                template: `<h1>租赁合同</h1><p>甲方（出租人）：{{lessorName}}</p><p>乙方（承租人）：{{lesseeName}}</p><h2>第一条 租赁物</h2><p>地址：{{propertyAddress}}</p><h2>第二条 租赁期限</h2><p>自{{leaseStartDate}}起至{{leaseEndDate}}止。</p><h2>第三条 租金及押金</h2><p>月租金：{{monthlyRent}}元（大写：{{monthlyRentCN}}）</p><p>押金：{{deposit}}元（大写：{{depositCN}}）</p><p>付款方式：{{paymentMethod}}</p><div style="margin-top: 50px; display: flex; justify-content: space-between;"><div><p>甲方：</p><p>日期：____年____月____日</p></div><div><p>乙方：</p><p>日期：____年____月____日</p></div></div>`
+            },
+            {
+                id: 'service', name: '服务合同', description: '适用于各类服务类交易', icon: 'Service',
+                fields: [
+                    { key: 'partyAName', label: '甲方（服务方）', type: 'text', required: true },
+                    { key: 'partyBName', label: '乙方（接受方）', type: 'text', required: true },
+                    { key: 'serviceType', label: '服务类型', type: 'text', required: true },
+                    { key: 'serviceContent', label: '服务内容', type: 'textarea', required: true },
+                    { key: 'serviceFee', label: '服务费用（元）', type: 'number', required: true },
+                    { key: 'serviceStartDate', label: '服务开始日期', type: 'date', required: true },
+                    { key: 'serviceEndDate', label: '服务结束日期', type: 'date', required: true }
+                ],
+                template: `<h1>服务合同</h1><p>甲方（服务提供方）：{{partyAName}}</p><p>乙方（服务接受方）：{{partyBName}}</p><h2>第一条 服务内容</h2><p>服务类型：{{serviceType}}</p><p>服务内容：{{serviceContent}}</p><h2>第二条 服务期限</h2><p>自{{serviceStartDate}}起至{{serviceEndDate}}止。</p><h2>第三条 服务费用</h2><p>总费用：{{serviceFee}}元（大写：{{serviceFeeCN}}）</p><div style="margin-top: 50px; display: flex; justify-content: space-between;"><div><p>甲方：</p><p>日期：____年____月____日</p></div><div><p>乙方：</p><p>日期：____年____月____日</p></div></div>`
+            }
+        ];
+
+        // 存储工具
+        const Storage = {
+            get(key) { try { const d = localStorage.getItem(key); return d ? JSON.parse(d) : null; } catch(e) { return null; } },
+            set(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch(e) { return false; } },
+            remove(key) { localStorage.removeItem(key); }
+        };
+
+        // 初始化数据
+        function initData() {
+            if (!Storage.get('users')) {
+                Storage.set('users', [
+                    { id: '1', username: 'admin', password: 'admin123', role: ROLES.ADMIN, name: '系统管理员', createTime: new Date().toISOString() },
+                    { id: '2', username: 'drafter', password: 'drafter123', role: ROLES.DRAFTER, name: '张三', createTime: new Date().toISOString() },
+                    { id: '3', username: 'approver', password: 'approver123', role: ROLES.APPROVER, name: '李四', createTime: new Date().toISOString() },
+                    { id: '4', username: 'executor', password: 'executor123', role: ROLES.EXECUTOR, name: '王五', createTime: new Date().toISOString() }
+                ]);
+            }
+            if (!Storage.get('contracts')) Storage.set('contracts', []);
+            if (!Storage.get('approvals')) Storage.set('approvals', []);
+            if (!Storage.get('executions')) Storage.set('executions', []);
+            if (!Storage.get('archives')) Storage.set('archives', []);
+            if (!Storage.get('logs')) Storage.set('logs', []);
+        }
+        initData();
+
+        // 全局状态
+        const globalState = reactive({ currentUser: null, isLoggedIn: false });
+        function checkLoginStatus() { const u = Storage.get('currentUser'); if(u) { globalState.currentUser = u; globalState.isLoggedIn = true; } }
+        checkLoginStatus();
+
+        // 通用函数
+        function generateContractNo() {
+            const n = new Date();
+            return `HT-${n.getFullYear()}${String(n.getMonth()+1).padStart(2,'0')}${String(n.getDate()).padStart(2,'0')}-${String(Math.floor(Math.random()*10000)).padStart(4,'0')}`;
+        }
+        function numberToChinese(num) {
+            const digits = ['零','壹','贰','叁','肆','伍','陆','柒','捌','玖'];
+            const units = ['','拾','佰','仟','万'];
+            if(num === 0) return '零元整';
+            let r = '', s = String(num);
+            for(let i=0;i<s.length;i++) {
+                const d = parseInt(s[i]), u = s.length-1-i;
+                if(d !== 0) r += digits[d] + units[u];
+                else if(r && r[r.length-1] !== '零') r += '零';
+            }
+            return r.replace(/零+$/, '') + '元整';
+        }
+        function formatDate(d) { if(!d) return '-'; return new Date(d).toLocaleString('zh-CN'); }
+        function addLog(action, desc, cid=null) {
+            const logs = Storage.get('logs') || [];
+            logs.unshift({ id: Date.now().toString(), userId: globalState.currentUser?.id, userName: globalState.currentUser?.name, action, description: desc, contractId: cid, createTime: new Date().toISOString() });
+            Storage.set('logs', logs);
+        }
+
+        // 组件定义
+        const LoginPage = {
+            template: `
+                <div class="login-container">
+                    <h1 class="login-title">合同管理系统</h1>
+                    <div class="login-form">
+                        <el-form :model="form" :rules="rules" ref="formRef" label-width="80px">
+                            <el-form-item label="用户名" prop="username"><el-input v-model="form.username" placeholder="请输入用户名"></el-input></el-form-item>
+                            <el-form-item label="密码" prop="password"><el-input v-model="form.password" type="password" placeholder="请输入密码" show-password></el-input></el-form-item>
+                            <el-form-item><el-button type="primary" class="login-btn" @click="login" :loading="loading">登录</el-button></el-form-item>
+                        </el-form>
+                        <div style="margin-top: 20px; font-size: 12px; color: #909399;">
+                            <p>测试账号：</p>
+                            <p>管理员：admin / admin123</p>
+                            <p>起草人：drafter / drafter123</p>
+                            <p>审批人：approver / approver123</p>
+                            <p>执行人：executor / executor123</p>
+                        </div>
+                    </div>
+                </div>
+            `,
+            setup() {
+                const router = VueRouter.useRouter();
+                const formRef = ref(null);
+                const loading = ref(false);
+                const form = reactive({ username: '', password: '' });
+                const rules = { username: [{ required: true, message: '请输入用户名', trigger: 'blur' }], password: [{ required: true, message: '请输入密码', trigger: 'blur' }] };
+                const login = () => {
+                    formRef.value.validate(v => {
+                        if(v) {
+                            loading.value = true;
+                            setTimeout(() => {
+                                const users = Storage.get('users') || [];
+                                const u = users.find(x => x.username === form.username && x.password === form.password);
+                                if(u) {
+                                    Storage.set('currentUser', u);
+                                    globalState.currentUser = u;
+                                    globalState.isLoggedIn = true;
+                                    ElementPlus.ElMessage.success('登录成功');
+                                    router.push('/');
+                                } else {
+                                    ElementPlus.ElMessage.error('用户名或密码错误');
+                                }
+                                loading.value = false;
+                            }, 500);
+                        }
+                    });
+                };
+                return { form, rules, formRef, loading, login };
+            }
+        };
+
+        const LayoutComponent = {
+            template: `
+                <el-container>
+                    <el-header>
+                        <div class="logo">合同管理系统</div>
+                        <div class="user-info">
+                            <span>欢迎，{{ currentUser.name }} ({{ roleName }})</span>
+                            <el-button type="danger" size="small" @click="logout">退出登录</el-button>
+                        </div>
+                    </el-header>
+                    <el-container>
+                        <el-aside width="200px">
+                            <el-menu class="sidebar-menu" :default-active="activeMenu" background-color="#304156" text-color="#bfcbd9" active-text-color="#409EFF" router>
+                                <el-menu-item index="/"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
+                                <el-menu-item v-if="canDraft" index="/draft"><el-icon><Edit /></el-icon><span>合同起草</span></el-menu-item>
+                                <el-menu-item v-if="canApprove" index="/approval"><el-icon><DocumentChecked /></el-icon><span>合同审批</span></el-menu-item>
+                                <el-menu-item v-if="canExecute" index="/execution"><el-icon><Promotion /></el-icon><span>合同履约</span></el-menu-item>
+                                <el-menu-item index="/contracts"><el-icon><Document /></el-icon><span>合同管理</span></el-menu-item>
+                                <el-menu-item v-if="canArchive" index="/archive"><el-icon><FolderChecked /></el-icon><span>合同归档</span></el-menu-item>
+                                <el-menu-item index="/logs"><el-icon><List /></el-icon><span>操作日志</span></el-menu-item>
+                            </el-menu>
+                        </el-aside>
+                        <el-main><router-view></router-view></el-main>
+                    </el-container>
+                </el-container>
+            `,
+            setup() {
+                const router = VueRouter.useRouter();
+                const route = VueRouter.useRoute();
+                const currentUser = computed(() => globalState.currentUser);
+                const roleName = computed(() => ROLE_NAMES[currentUser.value?.role] || '未知');
+                const activeMenu = computed(() => route.path);
+                const canDraft = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.DRAFTER].includes(currentUser.value.role));
+                const canApprove = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.APPROVER].includes(currentUser.value.role));
+                const canExecute = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.EXECUTOR].includes(currentUser.value.role));
+                const canArchive = computed(() => currentUser.value && [ROLES.ADMIN].includes(currentUser.value.role));
+                const logout = () => {
+                    ElementPlus.ElMessageBox.confirm('确定退出？', '提示', { type: 'warning' }).then(() => {
+                        Storage.remove('currentUser');
+                        globalState.currentUser = null;
+                        globalState.isLoggedIn = false;
+                        router.push('/login');
+                    }).catch(() => {});
+                };
+                return { currentUser, roleName, activeMenu, canDraft, canApprove, canExecute, canArchive, logout };
+            }
+        };
+
+        const HomePage = {
+            template: `
+                <div>
+                    <el-row :gutter="20" style="margin-bottom: 20px;">
+                        <el-col :span="6"><el-card shadow="hover"><div style="text-align:center"><div style="font-size:32px;color:#409EFF;margin-bottom:10px">{{ stats.total }}</div><div style="color:#606266">合同总数</div></div></el-card></el-col>
+                        <el-col :span="6"><el-card shadow="hover"><div style="text-align:center"><div style="font-size:32px;color:#e6a23c;margin-bottom:10px">{{ stats.pending }}</div><div style="color:#606266">待审批</div></div></el-card></el-col>
+                        <el-col :span="6"><el-card shadow="hover"><div style="text-align:center"><div style="font-size:32px;color:#1890ff;margin-bottom:10px">{{ stats.executing }}</div><div style="color:#606266">履约中</div></div></el-card></el-col>
+                        <el-col :span="6"><el-card shadow="hover"><div style="text-align:center"><div style="font-size:32px;color:#67c23a;margin-bottom:10px">{{ stats.completed }}</div><div style="color:#606266">已完成</div></div></el-card></el-col>
+                    </el-row>
+                    <el-row :gutter="20">
+                        <el-col :span="16">
+                            <el-card>
+                                <template #header><span>最近合同</span></template>
+                                <el-table :data="recent" style="width:100%">
+                                    <el-table-column prop="contractNo" label="合同编号" width="180"></el-table-column>
+                                    <el-table-column prop="title" label="合同标题"></el-table-column>
+                                    <el-table-column prop="templateName" label="类型" width="100"></el-table-column>
+                                    <el-table-column prop="status" label="状态" width="100"><template #default="s"><span :class="['contract-status', 'status-'+s.row.status]">{{ STATUS_NAMES[s.row.status] }}</span></template></el-table-column>
+                                    <el-table-column prop="createTime" label="创建时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
+                                </el-table>
+                            </el-card>
+                        </el-col>
+                        <el-col :span="8">
+                            <el-card>
+                                <template #header><span>快速操作</span></template>
+                                <el-row :gutter="10" style="margin-bottom:10px">
+                                    <el-col :span="12" v-if="canDraft"><el-button type="primary" style="width:100%" @click="$router.push('/draft')"><el-icon><Edit /></el-icon> 起草合同</el-button></el-col>
+                                    <el-col :span="12" v-if="canApprove && stats.pending>0"><el-button type="warning" style="width:100%" @click="$router.push('/approval')"><el-icon><DocumentChecked /></el-icon> 待审批({{ stats.pending }})</el-button></el-col>
+                                </el-row>
+                                <el-row :gutter="10">
+                                    <el-col :span="12"><el-button style="width:100%" @click="$router.push('/contracts')"><el-icon><Document /></el-icon> 合同列表</el-button></el-col>
+                                    <el-col :span="12" v-if="canExecute && stats.executing>0"><el-button type="info" style="width:100%" @click="$router.push('/execution')"><el-icon><Promotion /></el-icon> 履约中({{ stats.executing }})</el-button></el-col>
+                                </el-row>
+                            </el-card>
+                            <el-card style="margin-top:20px">
+                                <template #header><span>模板类型</span></template>
+                                <el-descriptions :column="1" border>
+                                    <el-descriptions-item v-for="t in CONTRACT_TEMPLATES" :key="t.id">
+                                        <template #label><el-icon><component :is="t.icon" /></el-icon> {{ t.name }}</template>
+                                        {{ t.description }}
+                                    </el-descriptions-item>
+                                </el-descriptions>
+                            </el-card>
+                        </el-col>
+                    </el-row>
+                </div>
+            `,
+            setup() {
+                const contracts = ref(Storage.get('contracts') || []);
+                const currentUser = computed(() => globalState.currentUser);
+                const canDraft = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.DRAFTER].includes(currentUser.value.role));
+                const canApprove = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.APPROVER].includes(currentUser.value.role));
+                const canExecute = computed(() => currentUser.value && [ROLES.ADMIN, ROLES.EXECUTOR].includes(currentUser.value.role));
+                const stats = computed(() => {
+                    const l = contracts.value;
+                    return {
+                        total: l.length,
+                        pending: l.filter(c => c.status === CONTRACT_STATUS.PENDING_APPROVAL).length,
+                        executing: l.filter(c => c.status === CONTRACT_STATUS.EXECUTING).length,
+                        completed: l.filter(c => c.status === CONTRACT_STATUS.COMPLETED || c.status === CONTRACT_STATUS.ARCHIVED).length
+                    };
+                });
+                const recent = computed(() => [...contracts.value].sort((a,b) => new Date(b.createTime) - new Date(a.createTime)).slice(0,5));
+                return { contracts, stats, recent, canDraft, canApprove, canExecute, STATUS_NAMES, CONTRACT_TEMPLATES, formatDate };
+            }
+        };
+
+        const DraftPage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header><div class="card-header"><span>合同起草</span></div></template>
+                        <el-steps :active="step" align-center style="margin-bottom:30px">
+                            <el-step title="选择模板" /><el-step title="填写信息" /><el-step title="预览修改" />
+                        </el-steps>
+                        <div v-if="step === 0">
+                            <h4 style="margin-bottom:20px">请选择合同模板：</h4>
+                            <el-row :gutter="20">
+                                <el-col :span="8" v-for="t in CONTRACT_TEMPLATES" :key="t.id">
+                                    <el-card class="template-card" :class="{ selected: sel?.id === t.id }" shadow="hover" @click="sel=t; initFields(t)">
+                                        <div style="text-align:center">
+                                            <el-icon style="font-size:48px;color:#409EFF;margin-bottom:15px"><component :is="t.icon" /></el-icon>
+                                            <h4 style="margin-bottom:10px">{{ t.name }}</h4>
+                                            <p style="color:#909399;font-size:14px">{{ t.description }}</p>
+                                        </div>
+                                    </el-card>
+                                </el-col>
+                            </el-row>
+                            <div style="margin-top:30px;text-align:center"><el-button type="primary" :disabled="!sel" @click="step=1">下一步</el-button></div>
+                        </div>
+                        <div v-if="step === 1">
+                            <h4 style="margin-bottom:20px">填写合同关键信息：</h4>
+                            <el-form :model="form" :rules="rules" ref="formRef" label-width="150px" style="max-width:800px">
+                                <el-form-item label="合同标题" prop="title"><el-input v-model="form.title" placeholder="请输入合同标题"></el-input></el-form-item>
+                                <el-form-item label="合同编号"><el-input v-model="form.contractNo" placeholder="留空自动生成"></el-input></el-form-item>
+                                <el-divider>模板字段</el-divider>
+                                <template v-for="f in sel.fields" :key="f.key">
+                                    <el-form-item :label="f.label" :prop="'fields.'+f.key" :rules="f.required ? [{ required:true, message:'请填写'+f.label, trigger:'blur' }] : []">
+                                        <el-input v-if="f.type==='text'" v-model="form.fields[f.key]" :placeholder="'请输入'+f.label"></el-input>
+                                        <el-input v-else-if="f.type==='textarea'" v-model="form.fields[f.key]" type="textarea" :rows="3" :placeholder="'请输入'+f.label"></el-input>
+                                        <el-input-number v-else-if="f.type==='number'" v-model="form.fields[f.key]" :min="0" style="width:100%"></el-input-number>
+                                        <el-date-picker v-else-if="f.type==='date'" v-model="form.fields[f.key]" type="date" placeholder="请选择日期" value-format="YYYY-MM-DD" style="width:100%"></el-date-picker>
+                                        <el-select v-else-if="f.type==='select'" v-model="form.fields[f.key]" placeholder="请选择" style="width:100%"><el-option v-for="o in f.options" :key="o" :label="o" :value="o"></el-option></el-select>
+                                    </el-form-item>
+                                </template>
+                            </el-form>
+                            <div style="margin-top:30px;text-align:center"><el-button @click="step=0">上一步</el-button><el-button type="primary" @click="submitForm">下一步</el-button></div>
+                        </div>
+                        <div v-if="step === 2">
+                            <h4 style="margin-bottom:20px">合同预览（可直接编辑）：</h4>
+                            <el-input v-model="content" type="textarea" :rows="20" style="margin-bottom:20px"></el-input>
+                            <div style="margin-top:30px;text-align:center">
+                                <el-button @click="step=1">上一步</el-button>
+                                <el-button type="success" @click="save(CONTRACT_STATUS.DRAFT)">保存草稿</el-button>
+                                <el-button type="primary" @click="save(CONTRACT_STATUS.PENDING_APPROVAL)">提交审批</el-button>
+                                <el-button type="warning" @click="download">下载合同</el-button>
+                            </div>
+                        </div>
+                    </el-card>
+                </div>
+            `,
+            setup() {
+                const router = VueRouter.useRouter();
+                const formRef = ref(null);
+                const step = ref(0);
+                const sel = ref(null);
+                const form = reactive({ title: '', contractNo: '', fields: {} });
+                const content = ref('');
+                const rules = { title: [{ required: true, message: '请输入合同标题', trigger: 'blur' }] };
+                const initFields = (t) => { form.fields = {}; t.fields.forEach(f => form.fields[f.key] = ''); };
+                const genContent = () => {
+                    let c = sel.value.template;
+                    const f = { ...form.fields };
+                    f.title = form.title;
+                    f.contractNo = form.contractNo || generateContractNo();
+                    if(f.totalAmount) f.totalAmountCN = numberToChinese(parseFloat(f.totalAmount)||0);
+                    if(f.monthlyRent) f.monthlyRentCN = numberToChinese(parseFloat(f.monthlyRent)||0);
+                    if(f.deposit) f.depositCN = numberToChinese(parseFloat(f.deposit)||0);
+                    if(f.serviceFee) f.serviceFeeCN = numberToChinese(parseFloat(f.serviceFee)||0);
+                    for(const k in f) c = c.replace(new RegExp(`{{${k}}}`, 'g'), f[k] || '');
+                    content.value = c;
+                };
+                const submitForm = () => {
+                    formRef.value.validate(v => {
+                        if(v) {
+                            if(!form.contractNo) form.contractNo = generateContractNo();
+                            genContent();
+                            step.value = 2;
+                        }
+                    });
+                };
+                const save = (status) => {
+                    const cs = Storage.get('contracts') || [];
+                    const nc = {
+                        id: Date.now().toString(),
+                        title: form.title,
+                        contractNo: form.contractNo,
+                        templateId: sel.value.id,
+                        templateName: sel.value.name,
+                        status: status,
+                        content: content.value,
+                        fields: { ...form.fields },
+                        createUserId: globalState.currentUser.id,
+                        createUserName: globalState.currentUser.name,
+                        createTime: new Date().toISOString(),
+                        updateTime: new Date().toISOString(),
+                        executionProgress: 0
+                    };
+                    cs.push(nc);
+                    Storage.set('contracts', cs);
+                    addLog(status === CONTRACT_STATUS.DRAFT ? '保存草稿' : '提交审批', `${status === CONTRACT_STATUS.DRAFT ? '保存草稿' : '提交审批'}：${nc.title}`, nc.id);
+                    ElementPlus.ElMessage.success(status === CONTRACT_STATUS.DRAFT ? '草稿保存成功' : '已提交审批');
+                    router.push('/contracts');
+                };
+                const download = () => {
+                    if(!form.contractNo) form.contractNo = generateContractNo();
+                    const c = `合同编号：${form.contractNo}\n合同标题：${form.title}\n创建时间：${new Date().toLocaleString('zh-CN')}\n\n================================================================================\n\n${content.value.replace(/<[^>]+>/g, '')}`;
+                    const b = new Blob([c], { type: 'text/plain;charset=utf-8' });
+                    const u = URL.createObjectURL(b);
+                    const l = document.createElement('a');
+                    l.href = u; l.download = `${form.title || '合同'}.txt`;
+                    document.body.appendChild(l); l.click(); document.body.removeChild(l);
+                    URL.revokeObjectURL(u);
+                    ElementPlus.ElMessage.success('下载成功');
+                };
+                return { step, sel, form, content, rules, formRef, CONTRACT_TEMPLATES, initFields, submitForm, save, download };
+            }
+        };
+
+        const ApprovalPage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header>
+                            <div class="card-header">
+                                <span>合同审批</span>
+                                <el-tabs v-model="activeTab" type="card">
+                                    <el-tab-pane label="待审批" name="pending"></el-tab-pane>
+                                    <el-tab-pane label="已审批" name="done"></el-tab-pane>
+                                </el-tabs>
+                            </div>
+                        </template>
+                        <el-table :data="list" style="width:100%">
+                            <el-table-column prop="contractNo" label="合同编号" width="180"></el-table-column>
+                            <el-table-column prop="title" label="合同标题"></el-table-column>
+                            <el-table-column prop="templateName" label="类型" width="100"></el-table-column>
+                            <el-table-column prop="createUserName" label="起草人" width="100"></el-table-column>
+                            <el-table-column prop="createTime" label="提交时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
+                            <el-table-column v-if="activeTab==='done'" prop="status" label="审批结果" width="100">
+                                <template #default="s">
+                                    <span :class="['contract-status', s.row.status==='approved'?'status-approved':'status-rejected']">
+                                        {{ s.row.status==='approved'?'已通过':'已拒绝' }}
+                                    </span>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="操作" width="200" fixed="right">
+                                <template #default="s">
+                                    <el-button type="primary" link size="small" @click="view(s.row)">查看</el-button>
+                                    <el-button v-if="activeTab==='pending'" type="success" link size="small" @click="approve(s.row)">通过</el-button>
+                                    <el-button v-if="activeTab==='pending'" type="danger" link size="small" @click="reject(s.row)">拒绝</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                    <el-dialog v-model="dialog" title="审批操作" width="500px">
+                        <el-form :model="form" label-width="80px">
+                            <el-form-item label="审批意见">
+                                <el-input v-model="form.comment" type="textarea" :rows="4" placeholder="请输入审批意见（可选）"></el-input>
+                            </el-form-item>
+                        </el-form>
+                        <template #footer>
+                            <el-button @click="dialog=false">取消</el-button>
+                            <el-button :type="actionType==='approve'?'success':'danger'" @click="submitAction">
+                                {{ actionType==='approve'?'确认通过':'确认拒绝' }}
+                            </el-button>
+                        </template>
+                    </el-dialog>
+                    <el-dialog v-model="viewDialog" title="合同详情" width="70%">
+                        <el-descriptions :column="2" border v-if="curr">
+                            <el-descriptions-item label="合同编号">{{ curr.contractNo }}</el-descriptions-item>
+                            <el-descriptions-item label="合同标题">{{ curr.title }}</el-descriptions-item>
+                            <el-descriptions-item label="类型">{{ curr.templateName }}</el-descriptions-item>
+                            <el-descriptions-item label="起草人">{{ curr.createUserName }}</el-descriptions-item>
+                        </el-descriptions>
+                        <div style="margin-top:20px">
+                            <h4 style="margin-bottom:10px">合同内容：</h4>
+                            <div class="contract-preview" v-html="curr?.content"></div>
+                        </div>
+                        <template #footer>
+                            <el-button @click="viewDialog=false">关闭</el-button>
+                        </template>
+                    </el-dialog>
+                </div>
+            `,
+            setup() {
+                const contracts = ref([]);
+                const activeTab = ref('pending');
+                const dialog = ref(false);
+                const viewDialog = ref(false);
+                const curr = ref(null);
+                const actionType = ref('approve');
+                const form = reactive({ comment: '' });
+                const load = () => { contracts.value = Storage.get('contracts') || []; };
+                const list = computed(() => {
+                    let r = [...contracts.value];
+                    if(activeTab.value === 'pending') {
+                        r = r.filter(c => c.status === CONTRACT_STATUS.PENDING_APPROVAL);
+                    } else {
+                        r = r.filter(c => [CONTRACT_STATUS.APPROVED, CONTRACT_STATUS.REJECTED, CONTRACT_STATUS.EXECUTING].includes(c.status));
+                    }
+                    return r.sort((a,b) => new Date(b.createTime) - new Date(a.createTime));
+                });
+                const view = (c) => { curr.value = c; viewDialog.value = true; };
+                const approve = (c) => { curr.value = c; actionType.value = 'approve'; form.comment = ''; dialog.value = true; };
+                const reject = (c) => { curr.value = c; actionType.value = 'reject'; form.comment = ''; dialog.value = true; };
+                const submitAction = () => {
+                    const cs = Storage.get('contracts') || [];
+                    const i = cs.findIndex(x => x.id === curr.value.id);
+                    if(i !== -1) {
+                        const newStatus = actionType.value === 'approve' ? CONTRACT_STATUS.APPROVED : CONTRACT_STATUS.REJECTED;
+                        cs[i].status = newStatus;
+                        cs[i].updateTime = new Date().toISOString();
+                        if(actionType.value === 'approve') {
+                            cs[i].status = CONTRACT_STATUS.EXECUTING;
+                        }
+                        Storage.set('contracts', cs);
+                        const approvals = Storage.get('approvals') || [];
+                        approvals.push({
+                            id: Date.now().toString(),
+                            contractId: curr.value.id,
+                            approverId: globalState.currentUser.id,
+                            approverName: globalState.currentUser.name,
+                            result: actionType.value,
+                            comment: form.comment,
+                            createTime: new Date().toISOString()
+                        });
+                        Storage.set('approvals', approvals);
+                        addLog(actionType.value === 'approve' ? '审批通过' : '审批拒绝', `审批合同「${curr.value.title}」：${actionType.value === 'approve'?'通过':'拒绝'}`, curr.value.id);
+                        ElementPlus.ElMessage.success(actionType.value === 'approve' ? '审批通过，合同已进入履约阶段' : '已拒绝');
+                        dialog.value = false;
+                        load();
+                    }
+                };
+                onMounted(load);
+                return { contracts, activeTab, list, dialog, viewDialog, curr, actionType, form, formatDate, view, approve, reject, submitAction };
+            }
+        };
+
+        const ExecutionPage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header>
+                            <div class="card-header">
+                                <span>合同履约</span>
+                            </div>
+                        </template>
+                        <el-table :data="list" style="width:100%">
+                            <el-table-column prop="contractNo" label="合同编号" width="180"></el-table-column>
+                            <el-table-column prop="title" label="合同标题"></el-table-column>
+                            <el-table-column prop="templateName" label="类型" width="100"></el-table-column>
+                            <el-table-column prop="executionProgress" label="履约进度" width="200">
+                                <template #default="s">
+                                    <el-progress :percentage="s.row.executionProgress||0" :status="s.row.executionProgress===100?'success':''"></el-progress>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="createTime" label="开始时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
+                            <el-table-column label="操作" width="200" fixed="right">
+                                <template #default="s">
+                                    <el-button type="primary" link size="small" @click="view(s.row)">查看</el-button>
+                                    <el-button v-if="s.row.executionProgress < 100" type="warning" link size="small" @click="updateProgress(s.row)">更新进度</el-button>
+                                    <el-button v-if="s.row.executionProgress >= 100 && s.row.status !== CONTRACT_STATUS.COMPLETED" type="success" link size="small" @click="complete(s.row)">完成履约</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                    <el-dialog v-model="dialog" title="更新履约进度" width="500px">
+                        <el-form :model="form" label-width="100px">
+                            <el-form-item label="当前进度">
+                                <div style="font-size:24px;font-weight:bold;color:#409EFF">{{ oldProgress }}%</div>
+                            </el-form-item>
+                            <el-form-item label="新进度">
+                                <el-slider v-model="form.newProgress" :min="oldProgress" :max="100" show-input></el-slider>
+                            </el-form-item>
+                            <el-form-item label="进度说明">
+                                <el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入进度说明"></el-input>
+                            </el-form-item>
+                        </el-form>
+                        <template #footer>
+                            <el-button @click="dialog=false">取消</el-button>
+                            <el-button type="primary" @click="submitProgress">确认更新</el-button>
+                        </template>
+                    </el-dialog>
+                    <el-dialog v-model="viewDialog" title="合同详情" width="70%">
+                        <el-descriptions :column="2" border v-if="curr">
+                            <el-descriptions-item label="合同编号">{{ curr.contractNo }}</el-descriptions-item>
+                            <el-descriptions-item label="合同标题">{{ curr.title }}</el-descriptions-item>
+                            <el-descriptions-item label="类型">{{ curr.templateName }}</el-descriptions-item>
+                            <el-descriptions-item label="履约进度">
+                                <el-progress :percentage="curr.executionProgress||0" :status="curr.executionProgress===100?'success':''"></el-progress>
+                            </el-descriptions-item>
+                        </el-descriptions>
+                        <div style="margin-top:20px">
+                            <h4 style="margin-bottom:10px">履约记录：</h4>
+                            <div v-if="records.length>0">
+                                <div v-for="r in records" :key="r.id" class="timeline-item">
+                                    <div class="timeline-time">{{ formatDate(r.createTime) }}</div>
+                                    <div class="timeline-content">
+                                        <p><strong>{{ r.executorName }}</strong> 更新了履约进度</p>
+                                        <p>进度：{{ r.oldProgress }}% → {{ r.newProgress }}%</p>
+                                        <p v-if="r.description">说明：{{ r.description }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <el-empty v-else description="暂无履约记录"></el-empty>
+                        </div>
+                        <template #footer>
+                            <el-button @click="viewDialog=false">关闭</el-button>
+                        </template>
+                    </el-dialog>
+                </div>
+            `,
+            setup() {
+                const contracts = ref([]);
+                const dialog = ref(false);
+                const viewDialog = ref(false);
+                const curr = ref(null);
+                const oldProgress = ref(0);
+                const records = ref([]);
+                const form = reactive({ newProgress: 0, description: '' });
+                const load = () => { contracts.value = Storage.get('contracts') || []; };
+                const list = computed(() => {
+                    return [...contracts.value]
+                        .filter(c => [CONTRACT_STATUS.EXECUTING, CONTRACT_STATUS.COMPLETED].includes(c.status))
+                        .sort((a,b) => new Date(b.createTime) - new Date(a.createTime));
+                });
+                const view = (c) => {
+                    curr.value = c;
+                    const allExe = Storage.get('executions') || [];
+                    records.value = allExe.filter(x => x.contractId === c.id).sort((a,b) => new Date(a.createTime) - new Date(b.createTime));
+                    viewDialog.value = true;
+                };
+                const updateProgress = (c) => {
+                    curr.value = c;
+                    oldProgress.value = c.executionProgress || 0;
+                    form.newProgress = oldProgress.value;
+                    form.description = '';
+                    dialog.value = true;
+                };
+                const submitProgress = () => {
+                    const cs = Storage.get('contracts') || [];
+                    const i = cs.findIndex(x => x.id === curr.value.id);
+                    if(i !== -1) {
+                        cs[i].executionProgress = form.newProgress;
+                        cs[i].updateTime = new Date().toISOString();
+                        Storage.set('contracts', cs);
+                        const executions = Storage.get('executions') || [];
+                        executions.push({
+                            id: Date.now().toString(),
+                            contractId: curr.value.id,
+                            executorId: globalState.currentUser.id,
+                            executorName: globalState.currentUser.name,
+                            oldProgress: oldProgress.value,
+                            newProgress: form.newProgress,
+                            description: form.description,
+                            createTime: new Date().toISOString()
+                        });
+                        Storage.set('executions', executions);
+                        addLog('更新履约进度', `更新合同「${curr.value.title}」履约进度：${oldProgress.value}% → ${form.newProgress}%`, curr.value.id);
+                        ElementPlus.ElMessage.success('进度更新成功');
+                        dialog.value = false;
+                        load();
+                    }
+                };
+                const complete = (c) => {
+                    ElementPlus.ElMessageBox.confirm('确认完成该合同的履约？', '提示', { type: 'warning' }).then(() => {
+                        const cs = Storage.get('contracts') || [];
+                        const i = cs.findIndex(x => x.id === c.id);
+                        if(i !== -1) {
+                            cs[i].status = CONTRACT_STATUS.COMPLETED;
+                            cs[i].executionProgress = 100;
+                            cs[i].updateTime = new Date().toISOString();
+                            Storage.set('contracts', cs);
+                            addLog('完成履约', `合同「${c.title}」已完成履约`, c.id);
+                            ElementPlus.ElMessage.success('合同履约已完成');
+                            load();
+                        }
+                    }).catch(() => {});
+                };
+                onMounted(load);
+                return { contracts, list, dialog, viewDialog, curr, oldProgress, records, form, formatDate, view, updateProgress, submitProgress, complete };
+            }
+        };
+
+        const ArchivePage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header>
+                            <div class="card-header">
+                                <span>合同归档</span>
+                            </div>
+                        </template>
+                        <el-table :data="list" style="width:100%">
+                            <el-table-column prop="contractNo" label="合同编号" width="180"></el-table-column>
+                            <el-table-column prop="title" label="合同标题"></el-table-column>
+                            <el-table-column prop="templateName" label="类型" width="100"></el-table-column>
+                            <el-table-column prop="status" label="状态" width="100">
+                                <template #default="s">
+                                    <span :class="['contract-status', 'status-'+s.row.status]">{{ STATUS_NAMES[s.row.status] }}</span>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="executionProgress" label="履约进度" width="150">
+                                <template #default="s"><el-progress :percentage="s.row.executionProgress||0" :stroke-width="10"></el-progress></template>
+                            </el-table-column>
+                            <el-table-column prop="createTime" label="创建时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
+                            <el-table-column label="操作" width="200" fixed="right">
+                                <template #default="s">
+                                    <el-button type="primary" link size="small" @click="view(s.row)">查看</el-button>
+                                    <el-button v-if="s.row.status === CONTRACT_STATUS.COMPLETED" type="success" link size="small" @click="archive(s.row)">归档</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                    <el-dialog v-model="dialog" title="合同归档" width="500px">
+                        <el-form :model="form" label-width="80px">
+                            <el-form-item label="归档说明">
+                                <el-input v-model="form.description" type="textarea" :rows="4" placeholder="请输入归档说明"></el-input>
+                            </el-form-item>
+                        </el-form>
+                        <template #footer>
+                            <el-button @click="dialog=false">取消</el-button>
+                            <el-button type="primary" @click="submitArchive">确认归档</el-button>
+                        </template>
+                    </el-dialog>
+                    <el-dialog v-model="viewDialog" title="合同详情" width="70%">
+                        <el-descriptions :column="2" border v-if="curr">
+                            <el-descriptions-item label="合同编号">{{ curr.contractNo }}</el-descriptions-item>
+                            <el-descriptions-item label="合同标题">{{ curr.title }}</el-descriptions-item>
+                            <el-descriptions-item label="类型">{{ curr.templateName }}</el-descriptions-item>
+                            <el-descriptions-item label="状态"><span :class="['contract-status', 'status-'+curr.status]">{{ STATUS_NAMES[curr.status] }}</span></el-descriptions-item>
+                            <el-descriptions-item label="履约进度" :span="2"><el-progress :percentage="curr.executionProgress||0" :stroke-width="15"></el-progress></el-descriptions-item>
+                        </el-descriptions>
+                        <div style="margin-top:20px">
+                            <h4 style="margin-bottom:10px">合同内容：</h4>
+                            <div class="contract-preview" v-html="curr?.content"></div>
+                        </div>
+                        <template #footer>
+                            <el-button @click="viewDialog=false">关闭</el-button>
+                            <el-button type="warning" @click="download" v-if="curr">下载合同</el-button>
+                        </template>
+                    </el-dialog>
+                </div>
+            `,
+            setup() {
+                const contracts = ref([]);
+                const dialog = ref(false);
+                const viewDialog = ref(false);
+                const curr = ref(null);
+                const form = reactive({ description: '' });
+                const load = () => { contracts.value = Storage.get('contracts') || []; };
+                const list = computed(() => {
+                    return [...contracts.value]
+                        .filter(c => [CONTRACT_STATUS.COMPLETED, CONTRACT_STATUS.ARCHIVED].includes(c.status))
+                        .sort((a,b) => new Date(b.createTime) - new Date(a.createTime));
+                });
+                const view = (c) => { curr.value = c; viewDialog.value = true; };
+                const archive = (c) => { curr.value = c; form.description = ''; dialog.value = true; };
+                const submitArchive = () => {
+                    const cs = Storage.get('contracts') || [];
+                    const i = cs.findIndex(x => x.id === curr.value.id);
+                    if(i !== -1) {
+                        cs[i].status = CONTRACT_STATUS.ARCHIVED;
+                        cs[i].updateTime = new Date().toISOString();
+                        Storage.set('contracts', cs);
+                        const archives = Storage.get('archives') || [];
+                        archives.push({
+                            id: Date.now().toString(),
+                            contractId: curr.value.id,
+                            operatorId: globalState.currentUser.id,
+                            operatorName: globalState.currentUser.name,
+                            description: form.description,
+                            createTime: new Date().toISOString()
+                        });
+                        Storage.set('archives', archives);
+                        addLog('合同归档', `归档合同「${curr.value.title}」`, curr.value.id);
+                        ElementPlus.ElMessage.success('归档成功');
+                        dialog.value = false;
+                        load();
+                    }
+                };
+                const download = () => {
+                    if(!curr.value) return;
+                    const c = `合同编号：${curr.value.contractNo}\n合同标题：${curr.value.title}\n合同类型：${curr.value.templateName}\n当前状态：${STATUS_NAMES[curr.value.status]}\n创建人：${curr.value.createUserName}\n创建时间：${formatDate(curr.value.createTime)}\n\n================================================================================\n\n${curr.value.content.replace(/<[^>]+>/g, '')}`;
+                    const b = new Blob([c], { type: 'text/plain;charset=utf-8' });
+                    const u = URL.createObjectURL(b);
+                    const l = document.createElement('a');
+                    l.href = u; l.download = `${curr.value.title}.txt`;
+                    document.body.appendChild(l); l.click(); document.body.removeChild(l);
+                    URL.revokeObjectURL(u);
+                    ElementPlus.ElMessage.success('下载成功');
+                };
+                onMounted(load);
+                return { contracts, list, dialog, viewDialog, curr, form, STATUS_NAMES, formatDate, view, archive, submitArchive, download };
+            }
+        };
+
+        const LogsPage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header>
+                            <div class="card-header">
+                                <span>操作日志</span>
+                                <el-button type="danger" @click="clear">清空日志</el-button>
+                            </div>
+                        </template>
+                        <el-table :data="list" style="width:100%">
+                            <el-table-column prop="action" label="操作类型" width="120"></el-table-column>
+                            <el-table-column prop="description" label="操作描述"></el-table-column>
+                            <el-table-column prop="userName" label="操作人" width="100"></el-table-column>
+                            <el-table-column prop="createTime" label="操作时间" width="180">
+                                <template #default="s">{{ formatDate(s.row.createTime) }}</template>
+                            </el-table-column>
+                        </el-table>
+                        <el-empty v-if="list.length===0" description="暂无操作日志"></el-empty>
+                    </el-card>
+                </div>
+            `,
+            setup() {
+                const logs = ref([]);
+                const load = () => { logs.value = Storage.get('logs') || []; };
+                const list = computed(() => [...logs.value]);
+                const clear = () => {
+                    ElementPlus.ElMessageBox.confirm('确定清空所有操作日志？此操作不可恢复。', '警告', { type: 'warning' }).then(() => {
+                        Storage.set('logs', []);
+                        load();
+                        ElementPlus.ElMessage.success('日志已清空');
+                    }).catch(() => {});
+                };
+                onMounted(load);
+                return { list, formatDate, clear };
+            }
+        };
+
+        const ContractsPage = {
+            template: `
+                <div>
+                    <el-card>
+                        <template #header>
+                            <div class="card-header">
+                                <span>合同管理</span>
+                                <div>
+                                    <el-select v-model="search.status" placeholder="状态筛选" clearable style="width:120px;margin-right:10px">
+                                        <el-option v-for="(n,k) in STATUS_NAMES" :key="k" :label="n" :value="k"></el-option>
+                                    </el-select>
+                                    <el-input v-model="search.keyword" placeholder="搜索标题/编号" clearable style="width:200px;margin-right:10px"></el-input>
+                                    <el-button type="primary" @click="load">搜索</el-button>
+                                </div>
+                            </div>
+                        </template>
+                        <el-table :data="list" style="width:100%">
+                            <el-table-column prop="contractNo" label="合同编号" width="180"></el-table-column>
+                            <el-table-column prop="title" label="合同标题"></el-table-column>
+                            <el-table-column prop="templateName" label="类型" width="100"></el-table-column>
+                            <el-table-column prop="status" label="状态" width="100"><template #default="s"><span :class="['contract-status', 'status-'+s.row.status]">{{ STATUS_NAMES[s.row.status] }}</span></template></el-table-column>
+                            <el-table-column prop="executionProgress" label="履约进度" width="150" v-if="showProgress"><template #default="s"><el-progress :percentage="s.row.executionProgress||0" :stroke-width="10"></el-progress></template></el-table-column>
+                            <el-table-column prop="createTime" label="创建时间" width="160"><template #default="s">{{ formatDate(s.row.createTime) }}</template></el-table-column>
+                            <el-table-column label="操作" width="200" fixed="right">
+                                <template #default="s">
+                                    <el-button type="primary" link size="small" @click="view(s.row)">查看</el-button>
+                                    <el-button v-if="canEdit(s.row)" type="warning" link size="small" @click="submit(s.row)">提交审批</el-button>
+                                    <el-button v-if="canDel(s.row)" type="danger" link size="small" @click="del(s.row)">删除</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                    <el-dialog v-model="dialog" title="合同详情" width="80%">
+                        <el-descriptions :column="2" border v-if="curr">
+                            <el-descriptions-item label="合同编号">{{ curr.contractNo }}</el-descriptions-item>
+                            <el-descriptions-item label="合同标题">{{ curr.title }}</el-descriptions-item>
+                            <el-descriptions-item label="类型">{{ curr.templateName }}</el-descriptions-item>
+                            <el-descriptions-item label="状态"><span :class="['contract-status', 'status-'+curr.status]">{{ STATUS_NAMES[curr.status] }}</span></el-descriptions-item>
+                            <el-descriptions-item label="创建人">{{ curr.createUserName }}</el-descriptions-item>
+                            <el-descriptions-item label="创建时间">{{ formatDate(curr.createTime) }}</el-descriptions-item>
+                            <el-descriptions-item v-if="curr.executionProgress>0" label="履约进度" :span="2"><el-progress :percentage="curr.executionProgress" :stroke-width="15"></el-progress></el-descriptions-item>
+                        </el-descriptions>
+                        <el-tabs v-model="tab" style="margin-top:20px">
+                            <el-tab-pane label="合同内容" name="content"><div class="contract-preview" v-html="curr?.content"></div></el-tab-pane>
+                            <el-tab-pane label="审批记录" name="approval">
+                                <div v-if="approvals.length>0">
+                                    <div v-for="r in approvals" :key="r.id" class="timeline-item">
+                                        <div class="timeline-time">{{ formatDate(r.createTime) }}</div>
+                                        <div class="timeline-content">
+                                            <p><strong>{{ r.approverName }}</strong> <span :style="{ color: r.result==='approved'?'#67c23a':'#f56c6c' }">{{ r.result==='approved'?'【通过】':'【拒绝】' }}</span></p>
+                                            <p>意见：{{ r.comment || '无' }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <el-empty v-else description="暂无审批记录"></el-empty>
+                            </el-tab-pane>
+                            <el-tab-pane label="履约记录" name="execution">
+                                <div v-if="executions.length>0">
+                                    <div v-for="r in executions" :key="r.id" class="timeline-item">
+                                        <div class="timeline-time">{{ formatDate(r.createTime) }}</div>
+                                        <div class="timeline-content">
+                                            <p><strong>{{ r.executorName }}</strong> 更新了履约进度</p>
+                                            <p>进度：{{ r.oldProgress }}% → {{ r.newProgress }}%</p>
+                                            <p v-if="r.description">说明：{{ r.description }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <el-empty v-else description="暂无履约记录"></el-empty>
+                            </el-tab-pane>
+                            <el-tab-pane label="归档记录" name="archive">
+                                <div v-if="archives.length>0">
+                                    <div v-for="r in archives" :key="r.id" class="timeline-item">
+                                        <div class="timeline-time">{{ formatDate(r.createTime) }}</div>
+                                        <div class="timeline-content">
+                                            <p><strong>{{ r.operatorName }}</strong> 执行了归档操作</p>
+                                            <p>说明：{{ r.description || '无' }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <el-empty v-else description="暂无归档记录"></el-empty>
+                            </el-tab-pane>
+                        </el-tabs>
+                        <template #footer>
+                            <el-button @click="dialog=false">关闭</el-button>
+                            <el-button type="warning" @click="download" v-if="curr">下载合同</el-button>
+                        </template>
+                    </el-dialog>
+                </div>
+            `,
+            setup() {
+                const contracts = ref([]);
+                const search = reactive({ status: '', keyword: '' });
+                const dialog = ref(false);
+                const tab = ref('content');
+                const curr = ref(null);
+                const approvals = ref([]);
+                const executions = ref([]);
+                const archives = ref([]);
+                const currentUser = computed(() => globalState.currentUser);
+                const load = () => {
+                    contracts.value = Storage.get('contracts') || [];
+                };
+                const list = computed(() => {
+                    let r = [...contracts.value];
+                    if(search.status) r = r.filter(c => c.status === search.status);
+                    if(search.keyword) {
+                        const k = search.keyword.toLowerCase();
+                        r = r.filter(c => c.title.toLowerCase().includes(k) || c.contractNo.toLowerCase().includes(k));
+                    }
+                    return r.sort((a,b) => new Date(b.createTime) - new Date(a.createTime));
+                });
+                const showProgress = computed(() => list.value.some(c => c.executionProgress > 0 || c.status === CONTRACT_STATUS.EXECUTING));
+                const canEdit = (c) => c.status === CONTRACT_STATUS.DRAFT && [ROLES.ADMIN, ROLES.DRAFTER].includes(currentUser.value?.role);
+                const canDel = (c) => c.status === CONTRACT_STATUS.DRAFT && [ROLES.ADMIN].includes(currentUser.value?.role);
+                const view = (c) => {
+                    curr.value = c;
+                    const allApp = Storage.get('approvals') || [];
+                    approvals.value = allApp.filter(x => x.contractId === c.id).sort((a,b) => new Date(a.createTime) - new Date(b.createTime));
+                    const allExe = Storage.get('executions') || [];
+                    executions.value = allExe.filter(x => x.contractId === c.id).sort((a,b) => new Date(a.createTime) - new Date(b.createTime));
+                    const allArc = Storage.get('archives') || [];
+                    archives.value = allArc.filter(x => x.contractId === c.id).sort((a,b) => new Date(a.createTime) - new Date(b.createTime));
+                    dialog.value = true;
+                };
+                const submit = (c) => {
+                    ElementPlus.ElMessageBox.confirm('确定提交审批？', '提示', { type: 'warning' }).then(() => {
+                        const cs = Storage.get('contracts') || [];
+                        const i = cs.findIndex(x => x.id === c.id);
+                        if(i !== -1) {
+                            cs[i].status = CONTRACT_STATUS.PENDING_APPROVAL;
+                            cs[i].updateTime = new Date().toISOString();
+                            Storage.set('contracts', cs);
+                            load();
+                            addLog('提交审批', `提交合同「${c.title}」进入审批流程`, c.id);
+                            ElementPlus.ElMessage.success('已提交审批');
+                        }
+                    }).catch(() => {});
+                };
+                const del = (c) => {
+                    ElementPlus.ElMessageBox.confirm('确定删除？此操作不可恢复。', '警告', { type: 'warning' }).then(() => {
+                        const cs = Storage.get('contracts') || [];
+                        const i = cs.findIndex(x => x.id === c.id);
+                        if(i !== -1) {
+                            cs.splice(i, 1);
+                            Storage.set('contracts', cs);
+                            load();
+                            addLog('删除合同', `删除了合同：${c.title}`, c.id);
+                            ElementPlus.ElMessage.success('删除成功');
+                        }
+                    }).catch(() => {});
+                };
+                const download = () => {
+                    if(!curr.value) return;
+                    const c = `合同编号：${curr.value.contractNo}\n合同标题：${curr.value.title}\n合同类型：${curr.value.templateName}\n当前状态：${STATUS_NAMES[curr.value.status]}\n创建人：${curr.value.createUserName}\n创建时间：${formatDate(curr.value.createTime)}\n\n================================================================================\n\n${curr.value.content.replace(/<[^>]+>/g, '')}`;
+                    const b = new Blob([c], { type: 'text/plain;charset=utf-8' });
+                    const u = URL.createObjectURL(b);
+                    const l = document.createElement('a');
+                    l.href = u; l.download = `${curr.value.title}.txt`;
+                    document.body.appendChild(l); l.click(); document.body.removeChild(l);
+                    URL.revokeObjectURL(u);
+                    ElementPlus.ElMessage.success('下载成功');
+                };
+                onMounted(load);
+                return { contracts, search, list, showProgress, dialog, tab, curr, approvals, executions, archives, STATUS_NAMES, formatDate, load, view, submit, del, canEdit, canDel, download };
+            }
+        };
+
+        // 路由配置
+        const routes = [
+            { path: '/login', component: LoginPage },
+            { 
+                path: '/', 
+                component: LayoutComponent,
+                redirect: '/home',
+                children: [
+                    { path: 'home', component: HomePage },
+                    { path: 'draft', component: DraftPage },
+                    { path: 'approval', component: ApprovalPage },
+                    { path: 'execution', component: ExecutionPage },
+                    { path: 'contracts', component: ContractsPage },
+                    { path: 'archive', component: ArchivePage },
+                    { path: 'logs', component: LogsPage }
+                ]
+            }
+        ];
+
+        const router = createRouter({
+            history: createWebHashHistory(),
+            routes
+        });
+
+        // 路由守卫
+        router.beforeEach((to, from, next) => {
+            if (to.path === '/login') {
+                next();
+            } else {
+                if (globalState.isLoggedIn) {
+                    next();
+                } else {
+                    next('/login');
+                }
+            }
+        });
+
+        // 创建应用
+        const app = createApp({
+            template: '<router-view></router-view>'
+        });
+
+        // 注册Element Plus图标
+        for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+            app.component(key, component);
+        }
+
+        app.use(router);
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>
